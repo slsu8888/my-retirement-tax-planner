@@ -275,22 +275,39 @@ export function runMultiYearProjection(
       magiByYear.get(calendarYear - 2) ??
       (socialSecurityGross * 0.85 + pensionAndOtherIncome + rmdAmount + taxableDividends + taxableInterest + taxExemptInterest);
 
-    const isMedicareEligible =
-      age >= 65 || (profile.filingStatus === 'mfj' && spouseAge >= 65);
-    const irmaaCalc = isMedicareEligible
-      ? calculateIrmaa({
-          taxYear: calendarYear - 2,
-          filingStatus: profile.filingStatus,
-          mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
-          irmaaMagi: lookbackMagi,
-          bothSpousesOnMedicare:
-            profile.filingStatus === 'mfj' && age >= 65 && spouseAge >= 65 && profile.bothSpousesOnMedicare,
-          customTable: irmaaTableForCurrentYear,
-          customStatus: irmaaRuleStatus,
-        })
-      : null;
+    const taxpayerEnrolledStatus =
+      age < 65
+        ? 'none'
+        : profile.taxpayerAge >= 65 && profile.taxpayerMedicareStatus === 'none'
+          ? 'none'
+          : profile.taxpayerMedicareStatus && profile.taxpayerMedicareStatus !== 'none'
+            ? profile.taxpayerMedicareStatus
+            : 'part_b_and_d';
 
-    const irmaaAnnualCost = irmaaCalc ? irmaaCalc.totalIrmaaAnnualHousehold : 0;
+    const spouseEnrolledStatus =
+      profile.filingStatus !== 'mfj' || spouseAge < 65
+        ? 'none'
+        : profile.spouseAge >= 65 && profile.spouseMedicareStatus === 'none'
+          ? 'none'
+          : profile.spouseMedicareStatus && profile.spouseMedicareStatus !== 'none'
+            ? profile.spouseMedicareStatus
+            : profile.bothSpousesOnMedicare
+              ? 'part_b_and_d'
+              : 'none';
+
+    const irmaaCalc = calculateIrmaa({
+      taxYear: calendarYear - 2,
+      filingStatus: profile.filingStatus,
+      mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
+      irmaaMagi: lookbackMagi,
+      bothSpousesOnMedicare: spouseEnrolledStatus !== 'none',
+      taxpayerMedicareStatus: taxpayerEnrolledStatus,
+      spouseMedicareStatus: spouseEnrolledStatus,
+      customTable: irmaaTableForCurrentYear,
+      customStatus: irmaaRuleStatus,
+    });
+
+    const irmaaAnnualCost = irmaaCalc.totalIrmaaAnnualHousehold;
 
     // Step 1: Cover spending gap after SS, pension, passive income, and mandatory RMD
     const guaranteedCashIn =

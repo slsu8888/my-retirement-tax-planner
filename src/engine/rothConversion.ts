@@ -102,6 +102,8 @@ export function findIrmaaSafeConversion(
     mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
     irmaaMagi: baseTax.magiDefinitions.irmaaMagi,
     bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
+    taxpayerMedicareStatus: profile.taxpayerMedicareStatus,
+    spouseMedicareStatus: profile.spouseMedicareStatus,
     customTable: options?.customIrmaaTable,
     customStatus: options?.irmaaStatus,
   });
@@ -137,6 +139,8 @@ export function findIrmaaSafeConversion(
       mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
       irmaaMagi: testTax.magiDefinitions.irmaaMagi,
       bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
+      taxpayerMedicareStatus: profile.taxpayerMedicareStatus,
+      spouseMedicareStatus: profile.spouseMedicareStatus,
       customTable: options?.customIrmaaTable,
       customStatus: options?.irmaaStatus,
     });
@@ -173,6 +177,8 @@ export function analyzeRothConversion(
     mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
     irmaaMagi: baselineTax.magiDefinitions.irmaaMagi,
     bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
+    taxpayerMedicareStatus: profile.taxpayerMedicareStatus,
+    spouseMedicareStatus: profile.spouseMedicareStatus,
   });
 
   const withConversionIrmaa = calculateIrmaa({
@@ -181,6 +187,8 @@ export function analyzeRothConversion(
     mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
     irmaaMagi: withConversionTax.magiDefinitions.irmaaMagi,
     bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
+    taxpayerMedicareStatus: profile.taxpayerMedicareStatus,
+    spouseMedicareStatus: profile.spouseMedicareStatus,
   });
 
   const ordinaryTaxIncrease = roundCents(

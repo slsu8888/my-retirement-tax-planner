@@ -83,6 +83,8 @@ export interface IrmaaYearParameters {
   mfsLivedWithSpouseTiers: IrmaaMfsTier[];
 }
 
+export type MedicareEnrollmentStatus = 'none' | 'part_b_only' | 'part_b_and_d';
+
 export interface PersonalProfile {
   taxYear: SupportedTaxYear;
   filingStatus: FilingStatus;
@@ -98,6 +100,8 @@ export interface PersonalProfile {
   spouseIsSoleBeneficiary: boolean;
   priorYearEndIraBalance: number; // Dec 31 prior year balance for RMD
   bothSpousesOnMedicare: boolean;
+  taxpayerMedicareStatus?: MedicareEnrollmentStatus;
+  spouseMedicareStatus?: MedicareEnrollmentStatus;
 }
 
 export interface IncomeInputs {
@@ -193,6 +197,20 @@ export interface FederalTaxResult {
   nextOrdinaryBracketRate: number | null;
 }
 
+export interface PersonMedicareCost {
+  role: 'taxpayer' | 'spouse';
+  enrollmentStatus: MedicareEnrollmentStatus;
+  enrolledInPartB: boolean;
+  enrolledInPartD: boolean;
+  partBStandardMonthly: number;
+  partBIrmaaMonthly: number;
+  partBTotalMonthly: number;
+  partDIrmaaMonthly: number;
+  totalIrmaaMonthly: number;
+  totalIrmaaAnnual: number;
+  totalPartBAndPartDIrmaaAnnual: number;
+}
+
 export interface IrmaaResult {
   taxYear: number;
   applicablePremiumYear: number;
@@ -204,12 +222,18 @@ export interface IrmaaResult {
   tierIndex: number;
   tierLabel: string;
   beneficiaryCount: number;
+  partBEnrolledCount: number;
+  partDEnrolledCount: number;
+  taxpayerBreakdown: PersonMedicareCost;
+  spouseBreakdown: PersonMedicareCost | null;
   partBStandardMonthlyPerPerson: number;
   partBIrmaaMonthlyPerPerson: number;
   partBTotalMonthlyPerPerson: number;
   partDIrmaaMonthlyPerPerson: number;
   totalIrmaaMonthlyPerPerson: number;
   totalIrmaaAnnualPerPerson: number;
+  totalPartBAnnualHousehold: number;
+  totalPartDIrmaaAnnualHousehold: number;
   totalIrmaaAnnualHousehold: number;
   totalMedicareBaseAndIrmaaAnnualHousehold: number;
   nextThresholdMagi: number | null;
@@ -220,9 +244,11 @@ export interface IrmaaResult {
     label: string;
     min: number;
     max: number;
+    partBTotalMonthlyPerPerson: number;
     partBIrmaaMonthly: number;
     partDIrmaaMonthly: number;
     annualIrmaaHousehold: number;
+    annualTotalPremiumHousehold: number;
     isCurrent: boolean;
   }>;
 }

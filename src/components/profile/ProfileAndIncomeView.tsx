@@ -245,17 +245,57 @@ export const ProfileAndIncomeView: React.FC<ProfileAndIncomeViewProps> = ({
             </label>
           )}
 
+          <div className="form-grid" style={{ marginTop: '0.85rem' }}>
+            <div className="field">
+              <label htmlFor="profile-taxpayer-medicare">Taxpayer Medicare Enrollment</label>
+              <select
+                id="profile-taxpayer-medicare"
+                className="select"
+                value={profile.taxpayerMedicareStatus ?? 'part_b_and_d'}
+                onChange={(e) =>
+                  updateProfile(
+                    'taxpayerMedicareStatus',
+                    e.target.value as PersonalProfile['taxpayerMedicareStatus'],
+                  )
+                }
+              >
+                <option value="part_b_and_d">Enrolled — Part B &amp; Part D</option>
+                <option value="part_b_only">Enrolled — Part B Only (No Part D)</option>
+                <option value="none">Not Enrolled in Medicare ($0 Premium)</option>
+              </select>
+            </div>
+
+            {profile.filingStatus === 'mfj' && (
+              <div className="field">
+                <label htmlFor="profile-spouse-medicare">Spouse Medicare Enrollment</label>
+                <select
+                  id="profile-spouse-medicare"
+                  className="select"
+                  value={
+                    profile.spouseMedicareStatus ??
+                    (profile.bothSpousesOnMedicare ? 'part_b_and_d' : 'none')
+                  }
+                  onChange={(e) => {
+                    const nextStatus = e.target.value as NonNullable<
+                      PersonalProfile['spouseMedicareStatus']
+                    >;
+                    onProfileChange({
+                      ...profile,
+                      spouseMedicareStatus: nextStatus,
+                      bothSpousesOnMedicare: nextStatus !== 'none',
+                    });
+                  }}
+                >
+                  <option value="part_b_and_d">Enrolled — Part B &amp; Part D</option>
+                  <option value="part_b_only">Enrolled — Part B Only (No Part D)</option>
+                  <option value="none">Not Enrolled in Medicare ($0 Premium)</option>
+                </select>
+              </div>
+            )}
+          </div>
+
           {profile.filingStatus === 'mfj' && (
-            <div style={{ marginTop: '0.6rem' }}>
-              <label className="checkbox-row">
-                <input
-                  id="both-medicare"
-                  type="checkbox"
-                  checked={profile.bothSpousesOnMedicare}
-                  onChange={(e) => updateProfile('bothSpousesOnMedicare', e.target.checked)}
-                />
-                <span>Both spouses enrolled in Medicare Part B &amp; D (doubles IRMAA household cost)</span>
-              </label>
+            <div style={{ marginTop: '0.45rem' }}>
               <label className="checkbox-row">
                 <input
                   id="spouse-sole-bene"

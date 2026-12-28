@@ -7,7 +7,10 @@ import type {
   FilingStatus,
   IrmaaResult,
   IrmaaYearParameters,
+  MedicareEnrollmentStatus,
   ParameterStatus,
+  PersonMedicareCost,
+  PersonalProfile,
 } from './types';
 
 function roundCents(n: number): number {
@@ -15,30 +18,82 @@ function roundCents(n: number): number {
 }
 
 /**
- * Calculates Medicare Part B & Part D IRMAA using CMS & SSA official tables and the 2-year income lookback rule.
- *
- * Tax Year Y MAGI determines Medicare IRMAA for Premium Year Y + 2.
- * - Tax Year 2023 -> 2025 Official CMS Table
- * - Tax Year 2024 -> 2026 Official CMS Table
- * - Tax Year 2025 -> 2027 Official CMS Table
- * - Tax Year 2026+ -> 2028+ CMS Table NOT YET PUBLISHED (explicitly flagged 'unannounced' unless projected table passed)
+ * Resolves taxpayer & spouse Medicare enrollment statuses cleanly,
+ * preserving backward compatibility with profiles that only set `bothSpousesOnMedicare`.
+ */
+export function resolveMedicareEnrollmentStatuses(profile: {
+  filingStatus: FilingStatus;
+  bothSpousesOnMedicare?: boolean;
+  taxpayerMedicareStatus?: MedicareEnrollmentStatus;
+  spouseMedicareStatus?: MedicareEnrollmentStatus;
+}): {
+  taxpayerStatus: MedicareEnrollmentStatus;
+  spouseStatus: MedicareEnrollmentStatus;
+} {
+  const taxpayerStatus: MedicareEnrollmentStatus =
+    profile.taxpayerMedicareStatus ?? 'part_b_and_d';
+
+  if (profile.filingStatus !== 'mfj') {
+    return { taxpayerStatus, spouseStatus: 'none' };
+  }
+
+  const spouseStatus: MedicareEnrollmentStatus =
+    profile.spouseMedicareStatus ?? (profile.bothSpousesOnMedicare ? 'part_b_and_d' : 'none');
+
+  return { taxpayerStatus, spouseStatus };
+}
+
+function buildPersonCost(
+  role: 'taxpayer' | 'spouse',
+  enrollmentStatus: MedicareEnrollmentStatus,
+  partBStandardMonthly: number,
+  partBIrmaaMonthly: number,
+  partDIrmaaMonthly: number,
+): PersonMedicareCost {
+  const enrolledInPartB = enrollmentStatus === 'part_b_only' || enrollmentStatus === 'part_b_and_d';
+  const enrolledInPartD = enrollmentStatus === 'part_b_and_d';
+
+  const stdB = enrolledInPartB ? partBStandardMonthly : 0;
+  const irmaaB = enrolledInPartB ? partBIrmaaMonthly : 0;
+  const totalB = roundCents(stdB + irmaaB);
+  const irmaaD = enrolledInPartD ? partDIrmaaMonthly : 0;
+  const totalIrmaaMonthly = roundCents(irmaaB + irmaaD);
+  const totalIrmaaAnnual = roundCents(totalIrmaaMonthly * 12);
+  const totalPartBAndPartDIrmaaAnnual = roundCents((totalB + irmaaD) * 12);
+
+  return {
+    role,
+    enrollmentStatus,
+    enrolledInPartB,
+    enrolledInPartD,
+    partBStandardMonthly: stdB,
+    partBIrmaaMonthly: irmaaB,
+    partBTotalMonthly: totalB,
+    partDIrmaaMonthly: irmaaD,
+    totalIrmaaMonthly,
+    totalIrmaaAnnual,
+    totalPartBAndPartDIrmaaAnnual,
+  };
+}
+
+/**
+ * Calculates Medicare Part B & Part D IRMAA using official CMS & SSA tables
+ * and the 2-year income lookback rule, honoring distinct taxpayer and spouse
+ * Medicare enrollment statuses (never charging premiums for an unenrolled person).
  */
 export function calculateIrmaa(params: {
   taxYear: number;
   filingStatus: FilingStatus;
   mfsLivedWithSpouse: boolean;
   irmaaMagi: number;
-  bothSpousesOnMedicare: boolean;
+  bothSpousesOnMedicare?: boolean;
+  taxpayerMedicareStatus?: MedicareEnrollmentStatus;
+  spouseMedicareStatus?: MedicareEnrollmentStatus;
   customTable?: IrmaaYearParameters;
   customStatus?: ParameterStatus;
   customStatusNote?: string;
 }): IrmaaResult {
-  const {
-    taxYear,
-    filingStatus,
-    mfsLivedWithSpouse,
-    bothSpousesOnMedicare,
-  } = params;
+  const { taxYear, filingStatus, mfsLivedWithSpouse } = params;
   const irmaaMagi = Math.max(0, params.irmaaMagi);
   const applicablePremiumYear = taxYear + 2;
 
@@ -65,129 +120,108 @@ export function calculateIrmaa(params: {
     }
   }
 
-  const beneficiaryCount = filingStatus === 'mfj' && bothSpousesOnMedicare ? 2 : 1;
+  const { taxpayerStatus, spouseStatus } = resolveMedicareEnrollmentStatuses(params);
+  const isJoint = filingStatus === 'mfj';
   const useMfsTable = filingStatus === 'mfs' && mfsLivedWithSpouse;
 
-  if (useMfsTable) {
-    const mfsTiers = table.mfsLivedWithSpouseTiers;
-    // CMS MFS rules:
-    // Tier 0: <= min1 (e.g. <= 112,000)
-    // Tier 1: > min1 and < max1 (strictly less than 388,000/391,000/394,000)
-    // Tier 2: >= max1
-    let matchedIdx = 0;
-    if (irmaaMagi <= mfsTiers[0].max) {
-      matchedIdx = 0;
-    } else if (irmaaMagi < mfsTiers[1].max) {
-      matchedIdx = 1;
-    } else {
-      matchedIdx = 2;
-    }
+  const partBEnrolledCount =
+    (taxpayerStatus !== 'none' ? 1 : 0) + (isJoint && spouseStatus !== 'none' ? 1 : 0);
+  const partDEnrolledCount =
+    (taxpayerStatus === 'part_b_and_d' ? 1 : 0) +
+    (isJoint && spouseStatus === 'part_b_and_d' ? 1 : 0);
+  const beneficiaryCount = partBEnrolledCount;
 
-    const current = mfsTiers[matchedIdx];
-    const next = mfsTiers[matchedIdx + 1] ?? null;
-    const totalMonthlyIrmaa = roundCents(
-      current.partBMonthlyAdjustment + current.partDMonthlyAdjustment,
-    );
-    const totalAnnualPerPerson = roundCents(totalMonthlyIrmaa * 12);
-    const totalAnnualHousehold = roundCents(totalAnnualPerPerson * beneficiaryCount);
-    const totalBaseAndIrmaaHousehold = roundCents(
-      (current.partBTotalMonthlyPremium + current.partDMonthlyAdjustment) * 12 * beneficiaryCount,
-    );
-
-    // Distance to trigger next tier:
-    // From Tier 0 (<= max), exceeding max triggers Tier 1 (distance = max - magi)
-    // From Tier 1 (< max), reaching max triggers Tier 2 (distance = max - magi)
-    const nextThresholdMagi = next ? current.max : null;
-    const distanceToNextCliff =
-      nextThresholdMagi !== null ? Math.max(0, roundCents(nextThresholdMagi - irmaaMagi)) : null;
-    const nextTierAnnualIncrease = next
-      ? roundCents(
-          ((next.partBMonthlyAdjustment + next.partDMonthlyAdjustment) - totalMonthlyIrmaa) *
-            12 *
-            beneficiaryCount,
-        )
-      : null;
-
-    return {
-      taxYear,
-      applicablePremiumYear,
-      irmaaMagi,
-      status,
-      referenceYearUsed: table.premiumYear,
-      statusNote,
-      source: table.source,
-      tierIndex: current.tierIndex,
-      tierLabel: current.label,
-      beneficiaryCount,
-      partBStandardMonthlyPerPerson: table.partBStandardMonthlyPremium,
-      partBIrmaaMonthlyPerPerson: current.partBMonthlyAdjustment,
-      partBTotalMonthlyPerPerson: current.partBTotalMonthlyPremium,
-      partDIrmaaMonthlyPerPerson: current.partDMonthlyAdjustment,
-      totalIrmaaMonthlyPerPerson: totalMonthlyIrmaa,
-      totalIrmaaAnnualPerPerson: totalAnnualPerPerson,
-      totalIrmaaAnnualHousehold: totalAnnualHousehold,
-      totalMedicareBaseAndIrmaaAnnualHousehold: totalBaseAndIrmaaHousehold,
-      nextThresholdMagi,
-      distanceToNextCliff,
-      nextTierAnnualHouseholdIncrease: nextTierAnnualIncrease,
-      tiersForDisplay: mfsTiers.map((t, idx) => ({
+  // Build normalized tier list for the active filing status
+  const normalizedTiers = useMfsTable
+    ? table.mfsLivedWithSpouseTiers.map((t) => ({
         tierIndex: t.tierIndex,
         label: t.label,
         min: t.min,
         max: t.max,
-        partBIrmaaMonthly: t.partBMonthlyAdjustment,
-        partDIrmaaMonthly: t.partDMonthlyAdjustment,
-        annualIrmaaHousehold: roundCents(
-          (t.partBMonthlyAdjustment + t.partDMonthlyAdjustment) * 12 * beneficiaryCount,
-        ),
-        isCurrent: idx === matchedIdx,
-      })),
-    };
-  }
+        partBMonthlyAdjustment: t.partBMonthlyAdjustment,
+        partBTotalMonthlyPremium: t.partBTotalMonthlyPremium,
+        partDMonthlyAdjustment: t.partDMonthlyAdjustment,
+      }))
+    : table.tiers.map((t) => ({
+        tierIndex: t.tierIndex,
+        label: t.label,
+        min: isJoint ? t.mfjMin : t.singleMin,
+        max: isJoint ? t.mfjMax : t.singleMax,
+        partBMonthlyAdjustment: t.partBMonthlyAdjustment,
+        partBTotalMonthlyPremium: t.partBTotalMonthlyPremium,
+        partDMonthlyAdjustment: t.partDMonthlyAdjustment,
+      }));
 
-  // Standard Single / HOH / MFS (lived apart) OR Married Filing Jointly tiers
-  const isJoint = filingStatus === 'mfj';
-  const tiers = table.tiers;
-  let matchedIdx = tiers.length - 1;
-
-  for (let i = 0; i < tiers.length; i++) {
-    const t = tiers[i];
-    const maxVal = isJoint ? t.mfjMax : t.singleMax;
-    const isSecondToLast = i === tiers.length - 2;
+  // Exact CMS boundary matching:
+  // Tiers 0..(N-3): <= max
+  // Tier (N-2) (second-highest): strictly < max (since top tier is >= $500k / $750k / $388k-$394k)
+  // Tier (N-1) (top): >= min
+  let matchedIdx = normalizedTiers.length - 1;
+  for (let i = 0; i < normalizedTiers.length; i++) {
+    const t = normalizedTiers[i];
+    const isSecondToLast = i === normalizedTiers.length - 2;
     if (isSecondToLast) {
-      // CMS top-tier cutoff is inclusive on the top tier (>= $500k / >= $750k),
-      // so Tier 4 is strictly less than maxVal.
-      if (irmaaMagi < maxVal) {
+      if (irmaaMagi < t.max) {
         matchedIdx = i;
         break;
       }
-    } else if (irmaaMagi <= maxVal) {
+    } else if (irmaaMagi <= t.max) {
       matchedIdx = i;
       break;
     }
   }
 
-  const current = tiers[matchedIdx];
-  const next = tiers[matchedIdx + 1] ?? null;
-  const currentMax = isJoint ? current.mfjMax : current.singleMax;
+  const current = normalizedTiers[matchedIdx];
+  const next = normalizedTiers[matchedIdx + 1] ?? null;
 
-  const totalMonthlyIrmaa = roundCents(
+  const taxpayerBreakdown = buildPersonCost(
+    'taxpayer',
+    taxpayerStatus,
+    table.partBStandardMonthlyPremium,
+    current.partBMonthlyAdjustment,
+    current.partDMonthlyAdjustment,
+  );
+  const spouseBreakdown = isJoint
+    ? buildPersonCost(
+        'spouse',
+        spouseStatus,
+        table.partBStandardMonthlyPremium,
+        current.partBMonthlyAdjustment,
+        current.partDMonthlyAdjustment,
+      )
+    : null;
+
+  const totalPartBAnnualHousehold = roundCents(
+    (taxpayerBreakdown.partBTotalMonthly + (spouseBreakdown?.partBTotalMonthly ?? 0)) * 12,
+  );
+  const totalPartDIrmaaAnnualHousehold = roundCents(
+    (taxpayerBreakdown.partDIrmaaMonthly + (spouseBreakdown?.partDIrmaaMonthly ?? 0)) * 12,
+  );
+  const totalIrmaaAnnualHousehold = roundCents(
+    taxpayerBreakdown.totalIrmaaAnnual + (spouseBreakdown?.totalIrmaaAnnual ?? 0),
+  );
+  const totalMedicareBaseAndIrmaaAnnualHousehold = roundCents(
+    totalPartBAnnualHousehold + totalPartDIrmaaAnnualHousehold,
+  );
+
+  const totalMonthlyIrmaaPerPerson = roundCents(
     current.partBMonthlyAdjustment + current.partDMonthlyAdjustment,
   );
-  const totalAnnualPerPerson = roundCents(totalMonthlyIrmaa * 12);
-  const totalAnnualHousehold = roundCents(totalAnnualPerPerson * beneficiaryCount);
-  const totalBaseAndIrmaaHousehold = roundCents(
-    (current.partBTotalMonthlyPremium + current.partDMonthlyAdjustment) * 12 * beneficiaryCount,
-  );
+  const totalAnnualIrmaaPerPerson = roundCents(totalMonthlyIrmaaPerPerson * 12);
 
-  const nextThresholdMagi = next ? currentMax : null;
+  const nextThresholdMagi = next ? current.max : null;
   const distanceToNextCliff =
     nextThresholdMagi !== null ? Math.max(0, roundCents(nextThresholdMagi - irmaaMagi)) : null;
-  const nextTierAnnualIncrease = next
+
+  const computeTierHouseholdIrmaa = (partBAdj: number, partDAdj: number) =>
+    roundCents((partBAdj * partBEnrolledCount + partDAdj * partDEnrolledCount) * 12);
+  const computeTierHouseholdTotal = (partBTotal: number, partDAdj: number) =>
+    roundCents((partBTotal * partBEnrolledCount + partDAdj * partDEnrolledCount) * 12);
+
+  const nextTierAnnualHouseholdIncrease = next
     ? roundCents(
-        ((next.partBMonthlyAdjustment + next.partDMonthlyAdjustment) - totalMonthlyIrmaa) *
-          12 *
-          beneficiaryCount,
+        computeTierHouseholdIrmaa(next.partBMonthlyAdjustment, next.partDMonthlyAdjustment) -
+          totalIrmaaAnnualHousehold,
       )
     : null;
 
@@ -202,28 +236,63 @@ export function calculateIrmaa(params: {
     tierIndex: current.tierIndex,
     tierLabel: current.label,
     beneficiaryCount,
+    partBEnrolledCount,
+    partDEnrolledCount,
+    taxpayerBreakdown,
+    spouseBreakdown,
     partBStandardMonthlyPerPerson: table.partBStandardMonthlyPremium,
     partBIrmaaMonthlyPerPerson: current.partBMonthlyAdjustment,
     partBTotalMonthlyPerPerson: current.partBTotalMonthlyPremium,
     partDIrmaaMonthlyPerPerson: current.partDMonthlyAdjustment,
-    totalIrmaaMonthlyPerPerson: totalMonthlyIrmaa,
-    totalIrmaaAnnualPerPerson: totalAnnualPerPerson,
-    totalIrmaaAnnualHousehold: totalAnnualHousehold,
-    totalMedicareBaseAndIrmaaAnnualHousehold: totalBaseAndIrmaaHousehold,
+    totalIrmaaMonthlyPerPerson: totalMonthlyIrmaaPerPerson,
+    totalIrmaaAnnualPerPerson: totalAnnualIrmaaPerPerson,
+    totalPartBAnnualHousehold,
+    totalPartDIrmaaAnnualHousehold,
+    totalIrmaaAnnualHousehold,
+    totalMedicareBaseAndIrmaaAnnualHousehold,
     nextThresholdMagi,
     distanceToNextCliff,
-    nextTierAnnualHouseholdIncrease: nextTierAnnualIncrease,
-    tiersForDisplay: tiers.map((t, idx) => ({
+    nextTierAnnualHouseholdIncrease,
+    tiersForDisplay: normalizedTiers.map((t, idx) => ({
       tierIndex: t.tierIndex,
       label: t.label,
-      min: isJoint ? t.mfjMin : t.singleMin,
-      max: isJoint ? t.mfjMax : t.singleMax,
+      min: t.min,
+      max: t.max,
+      partBTotalMonthlyPerPerson: t.partBTotalMonthlyPremium,
       partBIrmaaMonthly: t.partBMonthlyAdjustment,
       partDIrmaaMonthly: t.partDMonthlyAdjustment,
-      annualIrmaaHousehold: roundCents(
-        (t.partBMonthlyAdjustment + t.partDMonthlyAdjustment) * 12 * beneficiaryCount,
+      annualIrmaaHousehold: computeTierHouseholdIrmaa(
+        t.partBMonthlyAdjustment,
+        t.partDMonthlyAdjustment,
+      ),
+      annualTotalPremiumHousehold: computeTierHouseholdTotal(
+        t.partBTotalMonthlyPremium,
+        t.partDMonthlyAdjustment,
       ),
       isCurrent: idx === matchedIdx,
     })),
   };
+}
+
+export function calculateIrmaaForProfile(
+  profile: PersonalProfile,
+  irmaaMagi: number,
+  options?: {
+    customTable?: IrmaaYearParameters;
+    customStatus?: ParameterStatus;
+    customStatusNote?: string;
+  },
+): IrmaaResult {
+  return calculateIrmaa({
+    taxYear: profile.taxYear,
+    filingStatus: profile.filingStatus,
+    mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
+    irmaaMagi,
+    bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
+    taxpayerMedicareStatus: profile.taxpayerMedicareStatus,
+    spouseMedicareStatus: profile.spouseMedicareStatus,
+    customTable: options?.customTable,
+    customStatus: options?.customStatus,
+    customStatusNote: options?.customStatusNote,
+  });
 }

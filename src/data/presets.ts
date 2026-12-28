@@ -19,6 +19,8 @@ export const DEFAULT_WORKSPACE_STATE: WorkspaceState = {
     spouseIsSoleBeneficiary: true,
     priorYearEndIraBalance: 1150000,
     bothSpousesOnMedicare: true,
+    taxpayerMedicareStatus: 'part_b_and_d',
+    spouseMedicareStatus: 'part_b_and_d',
   },
   income: {
     wages: 0,
@@ -82,6 +84,8 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
         spouseIsSoleBeneficiary: false,
         priorYearEndIraBalance: 780000,
         bothSpousesOnMedicare: false,
+        taxpayerMedicareStatus: 'part_b_and_d',
+        spouseMedicareStatus: 'none',
       },
       income: {
         wages: 0,
@@ -114,7 +118,7 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
   {
     id: 'high-income-irmaa-2025',
     label: 'High-Balance Couple (Tax Year 2025 · Official 2027 IRMAA)',
-    description: 'MFJ couple near CMS 2027 IRMAA Tier 1 cliff ($224,000) with 2025 official IRS + 2027 official CMS tables.',
+    description: 'MFJ couple (ages 75 & 62 — only taxpayer enrolled in Medicare) near CMS 2027 IRMAA Tier 1 cliff ($224,000).',
     state: {
       profile: {
         taxYear: 2025,
@@ -130,7 +134,9 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
         useItemizedDeductions: false,
         spouseIsSoleBeneficiary: true,
         priorYearEndIraBalance: 2200000,
-        bothSpousesOnMedicare: true,
+        bothSpousesOnMedicare: false,
+        taxpayerMedicareStatus: 'part_b_and_d',
+        spouseMedicareStatus: 'none',
       },
       income: {
         wages: 0,

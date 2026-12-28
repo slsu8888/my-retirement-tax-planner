@@ -16,9 +16,10 @@ import {
 } from 'lucide-react';
 import { DEFAULT_WORKSPACE_STATE } from './data/presets';
 import { calculateFederalTax } from './engine/federalTax';
-import { calculateIrmaa } from './engine/irmaa';
+import { calculateIrmaaForProfile } from './engine/irmaa';
 import { runAllScenarios } from './engine/projection';
 import { calculateRmd } from './engine/rmd';
+import { analyzeRothConversion } from './engine/rothConversion';
 import { validateInputs } from './engine/validation';
 import { ProfileAndIncomeView } from './components/profile/ProfileAndIncomeView';
 import { FederalTaxView } from './components/calculators/FederalTaxView';
@@ -96,15 +97,13 @@ export function App() {
   );
 
   const irmaaResult = useMemo(
-    () =>
-      calculateIrmaa({
-        taxYear: profile.taxYear,
-        filingStatus: profile.filingStatus,
-        mfsLivedWithSpouse: profile.mfsLivedWithSpouse,
-        irmaaMagi: federalTaxResult.magiDefinitions.irmaaMagi,
-        bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
-      }),
+    () => calculateIrmaaForProfile(profile, federalTaxResult.magiDefinitions.irmaaMagi),
     [profile, federalTaxResult.magiDefinitions.irmaaMagi],
+  );
+
+  const rothAnalysis = useMemo(
+    () => analyzeRothConversion(profile, income, proposedRothConversion),
+    [profile, income, proposedRothConversion],
   );
 
   const scenarios = useMemo(
@@ -223,7 +222,9 @@ export function App() {
                     irmaaResult.totalIrmaaAnnualHousehold > 0 ? 'amber' : 'green'
                   }`}
                 >
-                  {formatCurrency(irmaaResult.totalIrmaaAnnualHousehold)}/yr
+                  {irmaaResult.partBEnrolledCount === 0
+                    ? 'Not Enrolled ($0)'
+                    : `${formatCurrency(irmaaResult.totalIrmaaAnnualHousehold)}/yr`}
                 </span>
               </div>
               <div className="strip-item">
@@ -281,7 +282,18 @@ export function App() {
         )}
 
         {activeTab === 'irmaa' && (
-          <IrmaaView profile={profile} irmaa={irmaaResult} />
+          <IrmaaView
+            profile={profile}
+            irmaa={irmaaResult}
+            proposedConversion={proposedRothConversion}
+            rothAnalysis={rothAnalysis}
+            onProfileChange={(nextProfile) =>
+              setWorkspace((prev) => ({ ...prev, profile: nextProfile }))
+            }
+            onProposedConversionChange={(val) =>
+              setWorkspace((prev) => ({ ...prev, proposedRothConversion: val }))
+            }
+          />
         )}
 
         {activeTab === 'rmd' && (
