@@ -127,29 +127,34 @@ export function getProjectionIrmaaParameters(
   const yearsBeyond = Math.max(0, premiumYear - LATEST_OFFICIAL_IRMAA_YEAR);
   const factor = Math.pow(1 + inflationRate, yearsBeyond);
 
+  const partBStd = Math.round(base.partBStandardMonthlyPremium * factor * 10) / 10;
+
+  // Scale indexed tiers 0..3; statutory $500k/$750k top cutoff stays fixed unless lower tiers reach it
+  const scaledSingleUpper = base.tiers.slice(0, 4).map((t) => roundToNearest1000(t.singleMax * factor));
+  const scaledMfjUpper = base.tiers.slice(0, 4).map((t) => roundToNearest1000(t.mfjMax * factor));
+  const singleTopCut = Math.max(500000, scaledSingleUpper[3] + 10000);
+  const mfjTopCut = Math.max(750000, scaledMfjUpper[3] + 20000);
+
+  const singleBounds = [0, ...scaledSingleUpper, singleTopCut, Infinity];
+  const mfjBounds = [0, ...scaledMfjUpper, mfjTopCut, Infinity];
+
+  const mfsTier0Max = scaledSingleUpper[0];
+  const mfsTopCut = Math.max(mfsTier0Max + 10000, singleTopCut - mfsTier0Max);
+  const mfsBounds = [0, mfsTier0Max, mfsTopCut, Infinity];
+
   const projected: IrmaaYearParameters = {
     ...base,
-    partBStandardMonthlyPremium: Math.round(base.partBStandardMonthlyPremium * factor * 10) / 10,
+    partBStandardMonthlyPremium: partBStd,
     tiers: base.tiers.map((t, idx) => {
-      const isTop = idx === base.tiers.length - 1;
-      const isSecondTop = idx === base.tiers.length - 2;
-      // Top IRMAA cutoff ($500k Single / $750k MFJ) is unindexed under current statute until 2028;
-      // we index tiers 0-3 and keep top tier >= $500k/$750k unless lower tiers approach it.
-      const singleMin = t.singleMin === 0 ? 0 : isTop ? 500000 : roundToNearest1000(t.singleMin * factor);
-      const singleMax = isTop ? Infinity : isSecondTop ? 500000 : roundToNearest1000(t.singleMax * factor);
-      const mfjMin = t.mfjMin === 0 ? 0 : isTop ? 750000 : roundToNearest1000(t.mfjMin * factor);
-      const mfjMax = isTop ? Infinity : isSecondTop ? 750000 : roundToNearest1000(t.mfjMax * factor);
-
       const partBAdj = Math.round(t.partBMonthlyAdjustment * factor * 10) / 10;
       const partDAdj = Math.round(t.partDMonthlyAdjustment * factor * 10) / 10;
-      const partBStd = Math.round(base.partBStandardMonthlyPremium * factor * 10) / 10;
 
       return {
         ...t,
-        singleMin,
-        singleMax: Math.max(singleMin + 1000, singleMax),
-        mfjMin,
-        mfjMax: Math.max(mfjMin + 2000, mfjMax),
+        singleMin: singleBounds[idx],
+        singleMax: singleBounds[idx + 1],
+        mfjMin: mfjBounds[idx],
+        mfjMax: mfjBounds[idx + 1],
         partBMonthlyAdjustment: partBAdj,
         partBTotalMonthlyPremium: Math.round((partBStd + partBAdj) * 10) / 10,
         partDMonthlyAdjustment: partDAdj,
@@ -158,13 +163,10 @@ export function getProjectionIrmaaParameters(
     mfsLivedWithSpouseTiers: base.mfsLivedWithSpouseTiers.map((t, idx) => {
       const partBAdj = Math.round(t.partBMonthlyAdjustment * factor * 10) / 10;
       const partDAdj = Math.round(t.partDMonthlyAdjustment * factor * 10) / 10;
-      const partBStd = Math.round(base.partBStandardMonthlyPremium * factor * 10) / 10;
-      const min = t.min === 0 ? 0 : idx === 1 ? roundToNearest1000(t.min * factor) : 388000;
-      const max = idx === 0 ? roundToNearest1000(t.max * factor) : idx === 1 ? 388000 : Infinity;
       return {
         ...t,
-        min,
-        max,
+        min: mfsBounds[idx],
+        max: mfsBounds[idx + 1],
         partBMonthlyAdjustment: partBAdj,
         partBTotalMonthlyPremium: Math.round((partBStd + partBAdj) * 10) / 10,
         partDMonthlyAdjustment: partDAdj,
@@ -439,7 +441,11 @@ export function runMultiYearProjection(
     // Step 3: Settle federal tax + cash surplus/deficit against accounts and compound returns
     const totalOutflows = spendingTarget + federalTax + irmaaAnnualCost;
     const netCashFlowBeforeExtra =
-      guaranteedCashIn + taxableWithdrawal + rothWithdrawal - totalOutflows;
+      guaranteedCashIn +
+      taxableWithdrawal +
+      iraWithdrawalForSpending +
+      rothWithdrawal -
+      totalOutflows;
 
     let extraTaxableDraw = 0;
     let extraIraDraw = 0;
