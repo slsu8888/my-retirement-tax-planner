@@ -2,11 +2,12 @@ import { calculateFederalTax } from './federalTax';
 import { calculateIrmaa } from './irmaa';
 import type {
   IncomeInputs,
+  IrmaaYearParameters,
+  OrdinaryBracketRoom,
+  ParameterStatus,
   PersonalProfile,
   RothConversionAnalysis,
   TaxYearParameters,
-  IrmaaYearParameters,
-  ParameterStatus,
 } from './types';
 import { sanitizeNonNegative } from './validation';
 
@@ -16,8 +17,8 @@ function roundCents(n: number): number {
 
 /**
  * Finds the maximum Roth conversion amount that keeps ordinary taxable income
- * at or below a specified target tax bracket ceiling, accounting for Social Security
- * taxation phase-ins and the 2025–2028 senior deduction phase-out.
+ * at or below a specified target tax bracket ceiling, accounting for unused deductions,
+ * Social Security taxation phase-ins, and the 2025–2028 senior deduction phase-out.
  */
 export function findConversionToFillBracket(
   profile: PersonalProfile,
@@ -47,16 +48,17 @@ export function findConversionToFillBracket(
     return 0;
   }
 
+  const deductionBuffer = baseTax.deductions.totalDeductionsTaken;
   const maxCap = Math.min(
     options?.maxAvailableIra ?? Infinity,
-    Math.max(0, targetCap - baseTax.ordinaryTaxableIncome + 50000),
+    Math.max(0, targetCap - baseTax.ordinaryTaxableIncome + deductionBuffer + 100000),
   );
   if (maxCap <= 0) return 0;
 
   let lo = 0;
   let hi = maxCap;
 
-  for (let iter = 0; iter < 32; iter++) {
+  for (let iter = 0; iter < 36; iter++) {
     const mid = (lo + hi) / 2;
     const testTax = calculateFederalTax(
       profile,
@@ -122,7 +124,7 @@ export function findIrmaaSafeConversion(
   let lo = 0;
   let hi = maxCap;
 
-  for (let iter = 0; iter < 32; iter++) {
+  for (let iter = 0; iter < 36; iter++) {
     const mid = (lo + hi) / 2;
     const testTax = calculateFederalTax(
       profile,
@@ -145,12 +147,13 @@ export function findIrmaaSafeConversion(
     }
   }
 
-  // Keep a $1 safety buffer below strict cliff thresholds when near the top tier
   return Math.max(0, Math.floor(lo));
 }
 
 /**
  * Compares No Roth Conversion vs. Proposed Roth Conversion for the selected tax year.
+ * Computes exact incremental federal tax from full before/after Form 1040 calculations
+ * (never assuming incremental tax equals the statutory ordinary marginal bracket rate).
  */
 export function analyzeRothConversion(
   profile: PersonalProfile,
@@ -180,6 +183,15 @@ export function analyzeRothConversion(
     bothSpousesOnMedicare: profile.bothSpousesOnMedicare,
   });
 
+  const ordinaryTaxIncrease = roundCents(
+    withConversionTax.ordinaryIncomeTax - baselineTax.ordinaryIncomeTax,
+  );
+  const preferentialTaxIncrease = roundCents(
+    withConversionTax.preferentialCapitalGainsTax - baselineTax.preferentialCapitalGainsTax,
+  );
+  const niitTaxIncrease = roundCents(
+    withConversionTax.niitTax - baselineTax.niitTax,
+  );
   const additionalFederalTax = roundCents(
     withConversionTax.totalFederalTax - baselineTax.totalFederalTax,
   );
@@ -194,6 +206,92 @@ export function analyzeRothConversion(
     proposedConversion > 0 ? additionalFederalTax / proposedConversion : 0;
   const combinedEffectiveRate =
     proposedConversion > 0 ? combinedTaxAndIrmaaCost / proposedConversion : 0;
+
+  const socialSecurityTaxIncrease = roundCents(
+    withConversionTax.socialSecurity.taxableAmount - baselineTax.socialSecurity.taxableAmount,
+  );
+  const seniorDeductionReduction = roundCents(
+    baselineTax.deductions.enhancedSeniorDeductionAllowed -
+      withConversionTax.deductions.enhancedSeniorDeductionAllowed,
+  );
+
+  // Explain why effective marginal conversion rate differs from the headline ordinary bracket rate
+  const rateDifferenceReasons: string[] = [];
+  if (proposedConversion > 0) {
+    if (socialSecurityTaxIncrease > 0.01) {
+      rateDifferenceReasons.push(
+        `Social Security taxation ("tax torpedo"): conversion pulls an additional $${Math.round(
+          socialSecurityTaxIncrease,
+        ).toLocaleString()} of Social Security benefits into taxable income.`,
+      );
+    }
+    if (preferentialTaxIncrease > 0.01) {
+      rateDifferenceReasons.push(
+        `Qualified dividends & LTCG stacking: conversion pushes preferential income into a higher 15% or 20% capital gains bracket, adding $${Math.round(
+          preferentialTaxIncrease,
+        ).toLocaleString()} in preferential tax.`,
+      );
+    }
+    if (seniorDeductionReduction > 0.01) {
+      rateDifferenceReasons.push(
+        `Enhanced senior deduction phase-out: higher MAGI reduces the 2025–2028 senior deduction by $${Math.round(
+          seniorDeductionReduction,
+        ).toLocaleString()}.`,
+      );
+    }
+    if (niitTaxIncrease > 0.01) {
+      rateDifferenceReasons.push(
+        `3.8% Net Investment Income Tax (NIIT): higher MAGI exposes investment income to $${Math.round(
+          niitTaxIncrease,
+        ).toLocaleString()} of additional NIIT.`,
+      );
+    }
+    if (withConversionTax.marginalOrdinaryRate > baselineTax.marginalOrdinaryRate) {
+      rateDifferenceReasons.push(
+        `Multi-bracket blending: conversion spans across the ${(
+          baselineTax.marginalOrdinaryRate * 100
+        ).toFixed(0)}% through ${(withConversionTax.marginalOrdinaryRate * 100).toFixed(
+          0,
+        )}% ordinary brackets.`,
+      );
+    }
+    if (
+      baselineTax.agi < baselineTax.deductions.totalDeductionsTaken &&
+      effectiveMarginalConversionRate < withConversionTax.marginalOrdinaryRate
+    ) {
+      rateDifferenceReasons.push(
+        'Unused deduction cushion: part of the conversion is absorbed at 0% by remaining standard/senior deductions.',
+      );
+    }
+  }
+
+  const differsFromOrdinaryBracketRate =
+    proposedConversion > 0 &&
+    Math.abs(effectiveMarginalConversionRate - withConversionTax.marginalOrdinaryRate) > 0.0005;
+
+  // Build remaining room breakdown across EVERY ordinary income tax bracket
+  const bracketRoomBreakdown: OrdinaryBracketRoom[] = baselineTax.ordinaryBracketBreakdown.map(
+    (baseSlice, idx) => {
+      const afterSlice = withConversionTax.ordinaryBracketBreakdown[idx];
+      const conversionToFillFromZero = Number.isFinite(baseSlice.bracketMax)
+        ? findConversionToFillBracket(profile, noConversionIncome, baseSlice.rate)
+        : 0;
+      const isCurrentAfterConversion =
+        Math.abs(withConversionTax.marginalOrdinaryRate - baseSlice.rate) < 0.0001;
+
+      return {
+        rate: baseSlice.rate,
+        bracketMin: baseSlice.bracketMin,
+        bracketMax: baseSlice.bracketMax,
+        filledBeforeConversion: baseSlice.ordinaryAmountInBracket,
+        remainingBeforeConversion: baseSlice.capacityRemaining,
+        filledAfterConversion: afterSlice.ordinaryAmountInBracket,
+        remainingAfterConversion: afterSlice.capacityRemaining,
+        conversionToFillFromZero,
+        isCurrentAfterConversion,
+      };
+    },
+  );
 
   const recommendedBracketFillAmount = findConversionToFillBracket(
     profile,
@@ -214,8 +312,14 @@ export function analyzeRothConversion(
     baselineTax,
     withConversionTax,
     additionalFederalTax,
+    ordinaryTaxIncrease,
+    preferentialTaxIncrease,
+    niitTaxIncrease,
     effectiveMarginalConversionRate,
+    differsFromOrdinaryBracketRate,
+    rateDifferenceReasons,
     remainingCurrentBracketCapacityAfter: withConversionTax.remainingCurrentBracketCapacity,
+    bracketRoomBreakdown,
     baselineIrmaa,
     withConversionIrmaa,
     additionalAnnualIrmaaHousehold,
@@ -224,12 +328,7 @@ export function analyzeRothConversion(
     recommendedBracketFillAmount,
     recommendedIrmaaSafeAmount,
     triggersIrmaaJump: withConversionIrmaa.tierIndex > baselineIrmaa.tierIndex,
-    socialSecurityTaxIncrease: roundCents(
-      withConversionTax.socialSecurity.taxableAmount - baselineTax.socialSecurity.taxableAmount,
-    ),
-    seniorDeductionReduction: roundCents(
-      baselineTax.deductions.enhancedSeniorDeductionAllowed -
-        withConversionTax.deductions.enhancedSeniorDeductionAllowed,
-    ),
+    socialSecurityTaxIncrease,
+    seniorDeductionReduction,
   };
 }

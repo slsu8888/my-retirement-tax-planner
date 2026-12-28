@@ -245,13 +245,31 @@ export interface RmdResult {
   unsupportedReason?: string;
 }
 
+export interface OrdinaryBracketRoom {
+  rate: number;
+  bracketMin: number;
+  bracketMax: number;
+  filledBeforeConversion: number;
+  remainingBeforeConversion: number;
+  filledAfterConversion: number;
+  remainingAfterConversion: number;
+  conversionToFillFromZero: number;
+  isCurrentAfterConversion: boolean;
+}
+
 export interface RothConversionAnalysis {
   proposedConversion: number;
   baselineTax: FederalTaxResult;
   withConversionTax: FederalTaxResult;
   additionalFederalTax: number;
+  ordinaryTaxIncrease: number;
+  preferentialTaxIncrease: number;
+  niitTaxIncrease: number;
   effectiveMarginalConversionRate: number;
+  differsFromOrdinaryBracketRate: boolean;
+  rateDifferenceReasons: string[];
   remainingCurrentBracketCapacityAfter: number;
+  bracketRoomBreakdown: OrdinaryBracketRoom[];
   baselineIrmaa: IrmaaResult;
   withConversionIrmaa: IrmaaResult;
   additionalAnnualIrmaaHousehold: number;
