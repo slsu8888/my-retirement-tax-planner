@@ -407,4 +407,84 @@ describe('Medicare IRMAA UI — Threshold Warnings, Lookback Year & Interactive 
     const safeBanner = document.getElementById('irmaa-roth-cliff-safe');
     expect(safeBanner?.textContent).toContain('Stays Within Standard (No IRMAA)');
   });
+
+  it('safely handles NaN and negative MAGI values without assigning top IRMAA tier', () => {
+    const nanRes = calculateIrmaa({
+      taxYear: 2025,
+      filingStatus: 'single',
+      mfsLivedWithSpouse: false,
+      irmaaMagi: Number.NaN,
+      taxpayerMedicareStatus: 'part_b_and_d',
+    });
+    expect(nanRes.irmaaMagi).toBe(0);
+    expect(nanRes.tierIndex).toBe(0);
+    expect(nanRes.totalIrmaaAnnualHousehold).toBe(0);
+
+    const negRes = calculateIrmaa({
+      taxYear: 2025,
+      filingStatus: 'mfj',
+      mfsLivedWithSpouse: false,
+      irmaaMagi: -50000,
+      taxpayerMedicareStatus: 'part_b_and_d',
+      spouseMedicareStatus: 'part_b_and_d',
+    });
+    expect(negRes.irmaaMagi).toBe(0);
+    expect(negRes.tierIndex).toBe(0);
+  });
+
+  it('handles multi-tier Roth jumps, exact top-tier >= $750,000 landing, and income.rothConversions with $0 proposed conversion', () => {
+    // 1. Multi-tier jump: $200k -> $300k (Standard Tier 0 -> Tier 2 in Official 2027 MFJ)
+    const profile = makeProfile({ taxYear: 2025, filingStatus: 'mfj' });
+    const income = makeIncome({ pensionIncome: 200000 });
+    const baseTax = calculateFederalTax(profile, income);
+    const baseIrmaa = calculateIrmaaForProfile(profile, baseTax.magiDefinitions.irmaaMagi);
+    const multiJumpAnalysis = analyzeRothConversion(profile, income, 100000);
+
+    const { rerender } = render(
+      <IrmaaView
+        profile={profile}
+        irmaa={baseIrmaa}
+        proposedConversion={100000}
+        rothAnalysis={multiJumpAnalysis}
+      />,
+    );
+    const multiWarning = screen.getByRole('alert');
+    expect(multiWarning.textContent).toContain('jumping 2 IRMAA tiers');
+    expect(multiWarning.textContent).toContain('IRMAA Tier 2');
+
+    // 2. Exact top-tier >= $750,000 landing: $700k (Tier 4) + $50k conversion = $750,000 (Tier 5)
+    const highIncome = makeIncome({ pensionIncome: 700000 });
+    const highTax = calculateFederalTax(profile, highIncome);
+    const highIrmaa = calculateIrmaaForProfile(profile, highTax.magiDefinitions.irmaaMagi);
+    const topLandingAnalysis = analyzeRothConversion(profile, highIncome, 50000);
+
+    rerender(
+      <IrmaaView
+        profile={profile}
+        irmaa={highIrmaa}
+        proposedConversion={50000}
+        rothAnalysis={topLandingAnalysis}
+      />,
+    );
+    const topWarning = screen.getByRole('alert');
+    expect(topWarning.textContent).toContain('reaching the $750,000 CMS top-tier threshold');
+    expect(topWarning.textContent).not.toContain('by $0');
+    expect(screen.getByText(/moves you into the top IRMAA tier/i)).toBeTruthy();
+
+    // 3. When income.rothConversions > 0 and proposedConversion === 0, chart legend matches entered irmaa.irmaaMagi
+    const enteredConvIncome = makeIncome({ pensionIncome: 200000, rothConversions: 50000 });
+    const enteredTax = calculateFederalTax(profile, enteredConvIncome);
+    const enteredIrmaa = calculateIrmaaForProfile(profile, enteredTax.magiDefinitions.irmaaMagi);
+    const zeroProposedAnalysis = analyzeRothConversion(profile, enteredConvIncome, 0);
+
+    rerender(
+      <IrmaaView
+        profile={profile}
+        irmaa={enteredIrmaa}
+        proposedConversion={0}
+        rothAnalysis={zeroProposedAnalysis}
+      />,
+    );
+    expect(screen.getByText(/Current MAGI \(\$250,000\)/i)).toBeTruthy();
+  });
 });

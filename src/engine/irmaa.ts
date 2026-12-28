@@ -94,7 +94,7 @@ export function calculateIrmaa(params: {
   customStatusNote?: string;
 }): IrmaaResult {
   const { taxYear, filingStatus, mfsLivedWithSpouse } = params;
-  const irmaaMagi = Math.max(0, params.irmaaMagi);
+  const irmaaMagi = Number.isFinite(params.irmaaMagi) ? Math.max(0, params.irmaaMagi) : 0;
   const applicablePremiumYear = taxYear + 2;
 
   let table: IrmaaYearParameters;

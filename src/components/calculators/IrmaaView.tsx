@@ -73,11 +73,16 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
   const hasAnyEnrolled = irmaa.partBEnrolledCount > 0;
   const hasProposedConversion = proposedConversion > 0 && Boolean(rothAnalysis);
 
-  const baselineIrmaa = rothAnalysis?.baselineIrmaa ?? irmaa;
-  const postConversionIrmaa = hasProposedConversion && rothAnalysis
-    ? rothAnalysis.withConversionIrmaa
-    : irmaa;
+  const baselineIrmaa = hasProposedConversion && rothAnalysis ? rothAnalysis.baselineIrmaa : irmaa;
+  const postConversionIrmaa =
+    hasProposedConversion && rothAnalysis ? rothAnalysis.withConversionIrmaa : irmaa;
   const crossesThreshold = Boolean(hasProposedConversion && rothAnalysis?.triggersIrmaaJump);
+  const tierJumpCount = crossesThreshold
+    ? postConversionIrmaa.tierIndex - baselineIrmaa.tierIndex
+    : 0;
+  const baselineWasSecondToLast =
+    baselineIrmaa.tierIndex === irmaa.tiersForDisplay.length - 2;
+  const isCurrentSecondToLast = irmaa.tierIndex === irmaa.tiersForDisplay.length - 2;
   const crossedThresholdMagi = baselineIrmaa.nextThresholdMagi;
   const dollarsOverThreshold =
     crossesThreshold && crossedThresholdMagi !== null
@@ -89,8 +94,15 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
     const isBaselineTier = t.tierIndex === baselineIrmaa.tierIndex;
     const isPostConvTier = hasProposedConversion && t.tierIndex === postConversionIrmaa.tierIndex;
     const referenceSingleAnnual = Math.round((t.partBIrmaaMonthly + t.partDIrmaaMonthly) * 12 * 100) / 100;
+    const isLast = idx === irmaa.tiersForDisplay.length - 1;
+    const axisThreshold =
+      idx === 0
+        ? `≤${formatCompactCurrency(t.max)}`
+        : isLast
+          ? `≥${formatCompactCurrency(t.min)}`
+          : `>${formatCompactCurrency(t.min)}`;
     return {
-      tier: t.label.replace('IRMAA ', '').replace('Standard (No IRMAA)', 'Standard'),
+      tier: idx === 0 ? `Std (${axisThreshold})` : `T${idx} (${axisThreshold})`,
       tierLabel: t.label,
       threshold: formatTierRange(idx, irmaa.tiersForDisplay.length, t.min, t.max),
       annualHouseholdIrmaa: Math.round(t.annualIrmaaHousehold * 100) / 100,
@@ -100,7 +112,7 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
       chartValue: hasAnyEnrolled ? Math.round(t.annualIrmaaHousehold) : Math.round(referenceSingleAnnual),
       isBaselineTier,
       isPostConvTier,
-      isCurrent: t.isCurrent,
+      isCurrent: t.tierIndex === baselineIrmaa.tierIndex,
     };
   });
 
@@ -223,12 +235,24 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
             <strong>{formatCurrency(baselineIrmaa.irmaaMagi)}</strong> ({baselineIrmaa.tierLabel})
             to <strong>{formatCurrency(postConversionIrmaa.irmaaMagi)}</strong> (
             {postConversionIrmaa.tierLabel})
-            {crossedThresholdMagi !== null && (
-              <>
-                , crossing the <strong>{formatCurrency(crossedThresholdMagi)}</strong> CMS threshold
-                by <strong>{formatCurrency(dollarsOverThreshold)}</strong>
-              </>
-            )}
+            {crossedThresholdMagi !== null &&
+              (tierJumpCount > 1 ? (
+                <>
+                  , jumping <strong>{tierJumpCount} IRMAA tiers</strong> (crossing the{' '}
+                  <strong>{formatCurrency(crossedThresholdMagi)}</strong> threshold into{' '}
+                  {postConversionIrmaa.tierLabel})
+                </>
+              ) : baselineWasSecondToLast && dollarsOverThreshold === 0 ? (
+                <>
+                  , reaching the <strong>{formatCurrency(crossedThresholdMagi)}</strong> CMS
+                  top-tier threshold
+                </>
+              ) : (
+                <>
+                  , crossing the <strong>{formatCurrency(crossedThresholdMagi)}</strong> CMS
+                  threshold by <strong>{formatCurrency(dollarsOverThreshold)}</strong>
+                </>
+              ))}
             .{' '}
             {hasAnyEnrolled ? (
               <>
@@ -265,7 +289,7 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
                   )}
                   /year
                 </strong>{' '}
-                per enrolled person).
+                per Part B &amp; D enrollee).
               </>
             )}
             {rothAnalysis.recommendedIrmaaSafeAmount !== null && (
@@ -617,8 +641,8 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
                 <tr>
                   <th>Tier</th>
                   <th>MAGI Range</th>
-                  <th className="text-right">Part B/mo</th>
-                  <th className="text-right">Part D/mo</th>
+                  <th className="text-right">Part B Total</th>
+                  <th className="text-right">Part D IRMAA</th>
                   <th className="text-right">HH IRMAA/yr</th>
                 </tr>
               </thead>
@@ -630,18 +654,19 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
                     t.min,
                     t.max,
                   );
+                  const isBaseRow = t.tierIndex === baselineIrmaa.tierIndex;
                   const isPostConvJumpRow =
                     crossesThreshold && t.tierIndex === postConversionIrmaa.tierIndex;
                   return (
                     <tr
                       key={t.tierIndex}
                       className={
-                        t.isCurrent || isPostConvJumpRow ? 'row-highlight' : ''
+                        isBaseRow || isPostConvJumpRow ? 'row-highlight' : ''
                       }
                     >
                       <td>
                         {t.label}{' '}
-                        {t.isCurrent && (
+                        {isBaseRow && (
                           <span className="badge badge-blue" style={{ marginLeft: '0.2rem' }}>
                             Base
                           </span>
@@ -673,9 +698,18 @@ export const IrmaaView: React.FC<IrmaaViewProps> = ({
             <div className="alert alert-info" style={{ marginTop: '1rem' }}>
               <Info size={16} />
               <div>
-                <strong>Cliff Warning:</strong> Exceeding{' '}
-                <strong>{formatCurrency(irmaa.nextThresholdMagi)}</strong> MAGI in Tax Year{' '}
-                <strong>{irmaa.taxYear}</strong> by even $1 moves you into the next tier
+                <strong>Cliff Warning:</strong>{' '}
+                {isCurrentSecondToLast ? (
+                  <>
+                    Reaching <strong>{formatCurrency(irmaa.nextThresholdMagi)}</strong> MAGI in Tax
+                    Year <strong>{irmaa.taxYear}</strong> moves you into the top IRMAA tier
+                  </>
+                ) : (
+                  <>
+                    Exceeding <strong>{formatCurrency(irmaa.nextThresholdMagi)}</strong> MAGI in Tax
+                    Year <strong>{irmaa.taxYear}</strong> by even $1 moves you into the next tier
+                  </>
+                )}
                 {hasAnyEnrolled ? (
                   <>
                     , adding{' '}

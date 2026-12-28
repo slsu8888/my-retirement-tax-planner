@@ -175,6 +175,7 @@ export const OfficialSourcesModal: React.FC<OfficialSourcesModalProps> = ({ onCl
               <li>Qualified Business Income (§199A), collectibles (28%) or unrecaptured §1250 (25%) capital gain rates, and capital loss carryforwards.</li>
               <li>Itemized deduction sub-limits (SALT caps/phaseouts, 7.5% medical AGI floor, 0.5% charitable AGI floor, or 35% top-bracket itemized benefit cap).</li>
               <li>Inherited IRA Beneficiary RMDs (IRS Table I / 10-year rule) and Form 8606 non-deductible IRA basis pro-rata calculations.</li>
+              <li>Medicare Part B immunosuppressive-drug-only coverage, Part A buy-in premiums (&lt;40 work quarters), private Part D plan base premiums, and Part B/D late-enrollment penalties.</li>
             </ul>
           </div>
         </div>
