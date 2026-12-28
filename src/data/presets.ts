@@ -1,0 +1,163 @@
+import type { WorkspaceState } from '../utils/storage';
+
+/**
+ * Illustrative synthetic planning profiles (fictional figures only — never real user data).
+ */
+export const DEFAULT_WORKSPACE_STATE: WorkspaceState = {
+  profile: {
+    taxYear: 2026,
+    filingStatus: 'mfj',
+    mfsLivedWithSpouse: false,
+    taxpayerAge: 70,
+    spouseAge: 68,
+    stateOfResidence: 'VA',
+    traditionalIraBalance: 1150000,
+    rothIraBalance: 180000,
+    taxableBalance: 350000,
+    itemizedDeductions: 0,
+    useItemizedDeductions: false,
+    spouseIsSoleBeneficiary: true,
+    priorYearEndIraBalance: 1150000,
+    bothSpousesOnMedicare: true,
+  },
+  income: {
+    wages: 0,
+    pensionIncome: 28000,
+    socialSecurityBenefits: 52000,
+    traditionalIraWithdrawals: 24000,
+    rothConversions: 0,
+    taxableInterest: 4500,
+    taxExemptInterest: 2500,
+    ordinaryDividends: 10000,
+    qualifiedDividends: 8000,
+    shortTermCapitalGains: 0,
+    longTermCapitalGains: 6000,
+    otherIncome: 0,
+  },
+  proposedRothConversion: 65000,
+  assumptions: {
+    startAge: 70,
+    endAge: 95,
+    investmentReturnRate: 0.06,
+    inflationRate: 0.025,
+    annualSpending: 100000,
+    socialSecurityCola: 0.025,
+    targetBracketRate: 0.24,
+    irmaaMaxTierIndex: 0,
+    taxBracketInflationRate: 0.025,
+  },
+};
+
+export interface SamplePreset {
+  id: string;
+  label: string;
+  description: string;
+  state: WorkspaceState;
+}
+
+export const SAMPLE_PRESETS: SamplePreset[] = [
+  {
+    id: 'mfj-pre-rmd',
+    label: 'Married Couple (Ages 70 & 68, Pre-RMD Window)',
+    description: 'MFJ household with $1.15M Traditional IRA evaluating Roth conversions before RMDs start at age 73.',
+    state: DEFAULT_WORKSPACE_STATE,
+  },
+  {
+    id: 'single-rmd-74',
+    label: 'Single Retiree (Age 74, Taking RMDs)',
+    description: 'Single filer managing RMDs, Social Security taxation, and 2025–2028 senior deduction phaseout.',
+    state: {
+      profile: {
+        taxYear: 2026,
+        filingStatus: 'single',
+        mfsLivedWithSpouse: false,
+        taxpayerAge: 74,
+        spouseAge: 74,
+        stateOfResidence: 'TX',
+        traditionalIraBalance: 780000,
+        rothIraBalance: 95000,
+        taxableBalance: 220000,
+        itemizedDeductions: 0,
+        useItemizedDeductions: false,
+        spouseIsSoleBeneficiary: false,
+        priorYearEndIraBalance: 780000,
+        bothSpousesOnMedicare: false,
+      },
+      income: {
+        wages: 0,
+        pensionIncome: 18000,
+        socialSecurityBenefits: 34000,
+        traditionalIraWithdrawals: 31000,
+        rothConversions: 0,
+        taxableInterest: 3000,
+        taxExemptInterest: 1500,
+        ordinaryDividends: 6000,
+        qualifiedDividends: 5000,
+        shortTermCapitalGains: 0,
+        longTermCapitalGains: 4000,
+        otherIncome: 0,
+      },
+      proposedRothConversion: 25000,
+      assumptions: {
+        startAge: 74,
+        endAge: 95,
+        investmentReturnRate: 0.055,
+        inflationRate: 0.025,
+        annualSpending: 72000,
+        socialSecurityCola: 0.025,
+        targetBracketRate: 0.22,
+        irmaaMaxTierIndex: 0,
+        taxBracketInflationRate: 0.025,
+      },
+    },
+  },
+  {
+    id: 'high-income-irmaa-2025',
+    label: 'High-Balance Couple (Tax Year 2025 · Official 2027 IRMAA)',
+    description: 'MFJ couple near CMS 2027 IRMAA Tier 1 cliff ($224,000) with 2025 official IRS + 2027 official CMS tables.',
+    state: {
+      profile: {
+        taxYear: 2025,
+        filingStatus: 'mfj',
+        mfsLivedWithSpouse: false,
+        taxpayerAge: 75,
+        spouseAge: 62,
+        stateOfResidence: 'FL',
+        traditionalIraBalance: 2200000,
+        rothIraBalance: 250000,
+        taxableBalance: 650000,
+        itemizedDeductions: 0,
+        useItemizedDeductions: false,
+        spouseIsSoleBeneficiary: true,
+        priorYearEndIraBalance: 2200000,
+        bothSpousesOnMedicare: true,
+      },
+      income: {
+        wages: 0,
+        pensionIncome: 45000,
+        socialSecurityBenefits: 62000,
+        traditionalIraWithdrawals: 82500,
+        rothConversions: 0,
+        taxableInterest: 8000,
+        taxExemptInterest: 6000,
+        ordinaryDividends: 18000,
+        qualifiedDividends: 15000,
+        shortTermCapitalGains: 0,
+        longTermCapitalGains: 15000,
+        otherIncome: 0,
+      },
+      proposedRothConversion: 80000,
+      assumptions: {
+        startAge: 70,
+        endAge: 95,
+        investmentReturnRate: 0.06,
+        inflationRate: 0.025,
+        annualSpending: 145000,
+        socialSecurityCola: 0.025,
+        targetBracketRate: 0.24,
+        irmaaMaxTierIndex: 1,
+        taxBracketInflationRate: 0.025,
+      },
+    },
+  },
+];

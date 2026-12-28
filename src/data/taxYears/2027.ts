@@ -1,0 +1,103 @@
+import type { TaxYearParameters } from '../../engine/types';
+
+export const TAX_YEAR_2027: TaxYearParameters = {
+  year: 2027,
+  status: 'official',
+  sources: [
+    {
+      title: 'IRS Revenue Procedure 2026-35 (2027 Inflation Adjustments)',
+      citation: 'Rev. Proc. 2026-35 (IR-2026-133)',
+      url: 'https://www.irs.gov/pub/irs-drop/rp-26-35.pdf',
+      effectiveDate: '2027-01-01',
+      publishedDate: '2026-11-05',
+      notes: 'Official tax year 2027 ordinary tax brackets, standard deductions, age 65+ add-ons, and capital gains thresholds.',
+    },
+    {
+      title: 'IRS Enhanced Deduction for Seniors (2025–2028)',
+      citation: 'P.L. 119-21; IRS Publication 6142',
+      url: 'https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2027-taxpayers-continue-to-benefit-from-the-working-families-tax-cuts',
+      effectiveDate: '2027-01-01',
+      publishedDate: '2026-11-05',
+      notes: '$6,000 per eligible senior age 65+, effective for tax years 2025–2028.',
+    },
+  ],
+  standardDeduction: {
+    single: 16600,
+    mfj: 33200,
+    mfs: 16600,
+    hoh: 24925,
+  },
+  additionalStandardDeduction65OrBlind: {
+    unmarried: 2100,
+    married: 1700,
+  },
+  enhancedSeniorDeduction: {
+    effectiveYears: '2025–2028',
+    amountPerEligibleSenior: 6000,
+    phaseoutRate: 0.06,
+    magiThresholds: {
+      single: 75000,
+      mfj: 150000,
+      mfs: null,
+      hoh: 75000,
+    },
+    source: {
+      title: 'IRS Enhanced Deduction for Seniors (Schedule 1-A, Part V)',
+      citation: 'IRS Publication 6142 / P.L. 119-21',
+      url: 'https://www.irs.gov/pub/irs-pdf/p6142.pdf',
+      effectiveDate: '2025-01-01',
+      publishedDate: '2026-10-01',
+    },
+  },
+  ordinaryBrackets: {
+    single: [
+      { rate: 0.10, min: 0, max: 12800 },
+      { rate: 0.12, min: 12800, max: 52025 },
+      { rate: 0.22, min: 52025, max: 109125 },
+      { rate: 0.24, min: 109125, max: 208325 },
+      { rate: 0.32, min: 208325, max: 264550 },
+      { rate: 0.35, min: 264550, max: 661375 },
+      { rate: 0.37, min: 661375, max: Infinity },
+    ],
+    mfj: [
+      { rate: 0.10, min: 0, max: 25600 },
+      { rate: 0.12, min: 25600, max: 104050 },
+      { rate: 0.22, min: 104050, max: 218250 },
+      { rate: 0.24, min: 218250, max: 416650 },
+      { rate: 0.32, min: 416650, max: 529100 },
+      { rate: 0.35, min: 529100, max: 793650 },
+      { rate: 0.37, min: 793650, max: Infinity },
+    ],
+    mfs: [
+      { rate: 0.10, min: 0, max: 12800 },
+      { rate: 0.12, min: 12800, max: 52025 },
+      { rate: 0.22, min: 52025, max: 109125 },
+      { rate: 0.24, min: 109125, max: 208325 },
+      { rate: 0.32, min: 208325, max: 264550 },
+      { rate: 0.35, min: 264550, max: 396825 },
+      { rate: 0.37, min: 396825, max: Infinity },
+    ],
+    hoh: [
+      { rate: 0.10, min: 0, max: 18250 },
+      { rate: 0.12, min: 18250, max: 69650 },
+      { rate: 0.22, min: 69650, max: 109100 },
+      { rate: 0.24, min: 109100, max: 208300 },
+      { rate: 0.32, min: 208300, max: 264550 },
+      { rate: 0.35, min: 264550, max: 661350 },
+      { rate: 0.37, min: 661350, max: Infinity },
+    ],
+  },
+  capitalGainsBrackets: {
+    single: { zeroPercentMax: 51050, fifteenPercentMax: 563200 },
+    mfj: { zeroPercentMax: 102100, fifteenPercentMax: 633600 },
+    mfs: { zeroPercentMax: 51050, fifteenPercentMax: 316800 },
+    hoh: { zeroPercentMax: 68350, fifteenPercentMax: 598400 },
+  },
+  niitThreshold: {
+    single: 200000,
+    mfj: 250000,
+    mfs: 125000,
+    hoh: 200000,
+  },
+  niitRate: 0.038,
+};
